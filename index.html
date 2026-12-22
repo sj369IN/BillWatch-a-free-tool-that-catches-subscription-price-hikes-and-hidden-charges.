@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BillWatch</title>
+<style>
+:root{color-scheme:light dark;--bg:#eef3ef;--card:#fff;--ink:#14261f;--soft:#5b6e65;--line:#cddbd2;--go:#0f6b4f;--warn:#b3261e}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1a16;--card:#17251f;--ink:#e6f0ea;--soft:#9db2a7;--line:#2c4037;--go:#5fd0a6;--warn:#ff9b91}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:720px;margin:auto;padding:32px 18px}
+h1{font:700 2.4rem/1.1 Georgia,serif;margin:0}
+p{color:var(--soft)}
+label{display:block;border:2px dashed var(--go);border-radius:12px;padding:28px;text-align:center;background:var(--card);cursor:pointer}
+label:focus-within{outline:3px solid var(--go)}
+input{position:absolute;opacity:0}
+.total{font:700 3rem Georgia,serif;margin:28px 0 0;color:var(--ink)}
+ul{list-style:none;padding:0;background:var(--card);border-radius:12px}
+li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;padding:14px 16px;border-bottom:1px solid var(--line)}
+li:last-child{border:0}
+small{display:block;color:var(--soft)}
+.warn{color:var(--warn);font-weight:600}
+button{background:var(--go);color:var(--bg);border:0;border-radius:8px;padding:8px 12px;font:inherit;cursor:pointer}
+textarea{width:100%;box-sizing:border-box;min-height:190px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:12px;font:inherit}
+</style>
+</head>
+<body>
+<main>
+<h1>BillWatch</h1>
+<p>See what keeps charging you. Your statement stays on this computer.</p>
+<label>Choose a statement CSV<input type="file" id="file" accept=".csv"></label>
+<div id="out" aria-live="polite"></div>
+</main>
+<script>
+const out = document.getElementById("out");
+const money = n => "$" + n.toFixed(2);
+function el(tag, text, cls) {
+  const e = document.createElement(tag);
+  if (text) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+function draft(s) {
+  let box = document.querySelector("textarea");
+  if (!box) out.append(box = el("textarea"));
+  box.value = `Subject: Cancel my subscription\n\nHello ${s.name},\n\nPlease cancel my subscription effective immediately and confirm in writing. My last charge was ${money(s.amount)} on ${s.last}.` +
+    (s.increased || s.trial ? " I did not expect this price, so I am also requesting a refund of that charge." : "") +
+    "\n\nThank you";
+  box.focus();
+}
+function show(data) {
+  out.replaceChildren(el("p", money(data.monthly) + " a month", "total"), el("p", money(data.yearly) + " a year in active recurring charges"));
+  const list = el("ul");
+  for (const d of data.duplicates) {
+    const li = el("li");
+    li.append(el("span", `${d.name}: charged ${d.times} times on ${d.date}, ${money(d.amount)} each`, "warn"));
+    list.append(li);
+  }
+  for (const s of data.subscriptions) {
+    const li = el("li"), left = el("div"), button = el("button", "Draft cancellation");
+    left.append(el("strong", s.name), el("small", `${money(s.amount)} ${s.cycle}, last on ${s.last}`));
+    if (s.increased) left.append(el("span", `Price went up from ${money(s.previous)}. `, "warn"));
+    if (s.trial) left.append(el("span", "Trial turned paid. ", "warn"));
+    if (s.stopped) left.append(el("small", "Looks like it has stopped"));
+    button.onclick = () => draft(s);
+    li.append(left, button);
+    list.append(li);
+  }
+  if (!list.children.length) list.append(el("li", "No recurring charges found. Try a file covering at least 3 months."));
+  out.append(list);
+}
+document.getElementById("file").onchange = async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  try {
+    const res = await fetch("/analyze", { method: "POST", body: file });
+    const data = await res.json();
+    if (data.error) out.replaceChildren(el("p", data.error, "warn"));
+    else show(data);
+  } catch {
+    out.replaceChildren(el("p", "Could not reach BillWatch. Check that app.py is still running.", "warn"));
+  }
+  e.target.value = "";
+};
+</script>
+</body>
+</html>
